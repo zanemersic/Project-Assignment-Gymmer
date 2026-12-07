@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sendLocationUpdate } from './mqtt';
 
-export function useLocationTracker(userId: string | null | undefined) {
+export function useLocationTracker(userId: string | null | undefined, deviceId?: string) {
   const [isTracking, setIsTracking] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<{
     latitude: number;
     longitude: number;
+    accuracy?: number | null;
+    speed?: number | null;
   } | null>(null);
   const [route, setRoute] = useState<{ latitude: number; longitude: number }[]>([]);
   const [subscription, setSubscription] = useState<Location.LocationSubscription | null>(null);
@@ -72,9 +75,15 @@ export function useLocationTracker(userId: string | null | undefined) {
         const coords = {
           latitude: newLocation.coords.latitude,
           longitude: newLocation.coords.longitude,
+          accuracy: newLocation.coords.accuracy,
+          speed: newLocation.coords.speed,
         };
 
         setCurrentLocation(coords);
+
+        if (userId && deviceId) {
+          sendLocationUpdate(userId, deviceId, coords);
+        }
 
         setRoute((prevRoute) => {
           const updatedRoute = [...prevRoute, coords];
