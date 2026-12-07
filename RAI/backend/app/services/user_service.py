@@ -24,6 +24,10 @@ def _user_from_document(document: dict) -> User:
         profile_completed=document.get("profile_completed", False),
         created_at=document["created_at"],
         updated_at=document["updated_at"],
+        profile_image_url=document.get("profile_image_url"),
+        profile_theme=document.get("profile_theme"),
+        cartoon_avatar_url=document.get("cartoon_avatar_url"),
+        use_cartoon_avatar=document.get("use_cartoon_avatar", False),
     )
 
 
@@ -59,7 +63,9 @@ class UserService:
         return user
 
     async def get_user_by_username(self, username: str) -> User | None:
-        document = await self.collection.find_one({"username": username})
+        document = await self.collection.find_one({
+            "username": {"$regex": f"^{username.strip()}$", "$options": "i"}
+        })
 
         if document is None:
             return None

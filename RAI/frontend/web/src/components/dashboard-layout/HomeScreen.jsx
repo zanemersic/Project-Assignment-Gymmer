@@ -1,50 +1,185 @@
-import React from 'react';
-import { 
-  Calendar, 
-  UserPlus, 
-  Edit3, 
+import { useEffect, useState } from 'react';
+import {
+  Calendar,
+  UserPlus,
+  Edit3,
   ArrowUpRight,
-  TrendingUp,
   Activity,
   Flame,
   Clock,
   ArrowRight
 } from 'lucide-react';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+
+const RANGE_OPTIONS = [
+  { label: "7 days", value: "7d" },
+  { label: "30 days", value: "30d" },
+  { label: "12 months", value: "12m" },
+];
+
 export default function HomeScreen({ setActiveTab }) {
-  // Hardcoded to empty array to show the empty state
-  const friends = []; 
+  const friends = [];
+
+  const [selectedRange, setSelectedRange] = useState("7d");
+  const [activityPoints, setActivityPoints] = useState([]);
+
+  const [dashboardStats, setDashboardStats] = useState({
+    steps: 0,
+    caloriesBurned: 0,
+    activeMinutes: 0,
+    averageHeartRate: 0,
+  });
+
+  const [trendingRecipes, setTrendingRecipes] = useState([]);
+  const [loadingDashboard, setLoadingDashboard] = useState(false);
+  const [dashboardError, setDashboardError] = useState("");
+
+useEffect(() => {
+    const fetchHomeDashboardData = async () => {
+      try {
+        setLoadingDashboard(true);
+        setDashboardError("");
+
+        const token =
+          localStorage.getItem("access_token") ||
+          localStorage.getItem("token") ||
+          localStorage.getItem("authToken");
+
+        if (!token) {
+          throw new Error("No authentication token found.");
+        }
+
+        const activityResponse = await fetch(
+          `${API_BASE_URL}/users/me/activity/history?range=${selectedRange}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (!activityResponse.ok) {
+          throw new Error("Failed to fetch activity history.");
+        }
+
+        const activityData = await activityResponse.json();
+
+        setDashboardStats({
+          steps: activityData.total_steps || 0,
+          caloriesBurned: 0,
+          activeMinutes: activityData.total_active_minutes || 0,
+          averageHeartRate: 0,
+        });
+
+        setActivityPoints(activityData.points || []);
+
+        const recipesResponse = await fetch(
+          `${API_BASE_URL}/recipes?category=high_protein&page=1&limit=2`
+        );
+
+        if (!recipesResponse.ok) {
+          throw new Error("Failed to fetch recipes.");
+        }
+
+        const recipesData = await recipesResponse.json();
+        setTrendingRecipes(recipesData.recipes || []);
+      } catch (err) {
+        console.error(err);
+        setDashboardError("Dashboard data could not be loaded.");
+      } finally {
+        setLoadingDashboard(false);
+      }
+    };
+
+    fetchHomeDashboardData();
+  }, [selectedRange]);
+
+  const chartValues = activityPoints.map((point) => point.steps || 0);
+  const maxSteps = Math.max(...chartValues, 1);
+
+  const chartPoints = activityPoints
+    .map((point, index) => {
+      const x =
+        activityPoints.length > 1
+          ? (index / (activityPoints.length - 1)) * 100
+          : 50;
+
+      const y = 100 - ((point.steps || 0) / maxSteps) * 75 - 10;
+
+      return `${x},${y}`;
+    })
+    .join(" ");
+
+  const chartDots = activityPoints
+  .map((point, index) => {
+    const steps = point.steps || 0;
+
+    if (steps <= 0) return null;
+
+    const x =
+      activityPoints.length > 1
+        ? (index / (activityPoints.length - 1)) * 100
+        : 50;
+
+    const y = 100 - (steps / maxSteps) * 75 - 10;
+
+    return {
+      x,
+      y,
+      date: point.date,
+      steps,
+    };
+  })
+  .filter(Boolean);
+
+  const hasActivityData = chartValues.some((value) => value > 0);
 
   return (
     <div className="flex flex-col w-full h-full bg-[#ffffff] font-sans text-[#2b2b2b] p-6 overflow-hidden">
-      
       {/* Header Section */}
       <header className="flex-shrink-0 flex items-center justify-between mb-5 gap-4">
         <div>
           <h1 className="text-xl font-semibold mb-3">Dashboard</h1>
+
           <div className="inline-flex rounded-md border border-gray-200 bg-white shadow-sm p-0.5">
-            {['24 hours', '7 days', '30 days', '12 months'].map((tab, idx) => (
-              <button 
-                key={idx}
+            {RANGE_OPTIONS.map((tab) => (
+              <button
+                key={tab.value}
+                onClick={() => setSelectedRange(tab.value)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  idx === 0 
-                    ? 'bg-gray-100 text-[#2b2b2b] shadow-sm' 
-                    : 'text-gray-500 hover:text-[#2b2b2b]'
+                  selectedRange === tab.value
+                    ? "bg-gray-100 text-[#2b2b2b] shadow-sm"
+                    : "text-gray-500 hover:text-[#2b2b2b]"
                 }`}
               >
-                {tab}
+                {tab.label}
               </button>
             ))}
           </div>
         </div>
 
         <div className="flex items-center gap-3 self-end">
-          <button className="flex items-center gap-2 px-3 py-1.5 border border-gray-200 rounded-md shadow-sm text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
+          <div className="flex items-center gap-2 px-3 py-1.5 border border-gray-200 rounded-md shadow-sm text-xs font-medium text-gray-700 bg-white">
             <Calendar className="w-3.5 h-3.5 text-gray-500" />
-            May 25, 2026 – June 5, 2026
-          </button>
+            {selectedRange === "7d" && "Last 7 days"}
+            {selectedRange === "30d" && "Last 30 days"}
+            {selectedRange === "12m" && "Last 12 months"}
+          </div>
         </div>
       </header>
+
+      {dashboardError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {dashboardError}
+        </div>
+      )}
+
+      {loadingDashboard && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-500">
+          Loading dashboard data...
+        </div>
+      )}
 
       {/* Activity Chart Section */}
       <div className="flex-shrink-0 border border-gray-200 rounded-xl p-5 mb-5 flex relative">
@@ -52,27 +187,70 @@ export default function HomeScreen({ setActiveTab }) {
         <div className="flex-1 pr-6 flex flex-col">
           <div className="mb-2">
             <p className="text-xs font-medium text-gray-500 mb-1">Total Steps</p>
+
             <div className="flex items-baseline gap-2">
-              <h2 className="text-2xl font-semibold">8,432</h2>
-              <span className="flex items-center text-[10px] font-medium text-[#00a97f] bg-[#e6f7f2] px-1.5 py-0.5 rounded-full">
-                <TrendingUp className="w-2.5 h-2.5 mr-0.5" /> 12.4%
-              </span>
+              <h2 className="text-2xl font-semibold">
+                {dashboardStats.steps.toLocaleString()}
+              </h2>
+
+              {dashboardStats.steps > 0 && (
+                <span className="text-[10px] font-semibold text-[#00a97f] bg-[#e6f7f2] px-2 py-0.5 rounded-full">
+                  synced
+                </span>
+              )}
             </div>
           </div>
-          
-          <div className="flex-1 min-h-[60px] relative mt-2">
-            <svg viewBox="0 0 800 100" className="w-full h-full preserve-3d" preserveAspectRatio="none">
-              <path 
-                d="M0,80 L100,60 L200,70 L300,40 L400,60 L500,30 L600,50 L700,20 L800,45" 
-                fill="none" 
-                stroke="#00a97f" 
-                strokeWidth="2" 
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-            <div className="absolute bottom-[-15px] left-0 w-full flex justify-between text-[9px] text-gray-400 font-medium">
-              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
-            </div>
+
+          <div className="flex-1 min-h-[130px] relative mt-2">
+            {activityPoints.length > 0 ? (
+              <div className="h-full min-h-[130px] rounded-lg border border-gray-100 bg-white relative px-4 pt-2 pb-6">
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute inset-x-4 top-2 bottom-8 w-[calc(100%-2rem)] h-[calc(100%-2.5rem)]"
+                >
+                  {hasActivityData && (
+                    <polyline
+                      points={chartPoints}
+                      fill="none"
+                      stroke="#00a97f"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </svg>
+
+                {/* okrogle pike za dneve, kjer so koraki */}
+                <div className="absolute inset-x-4 top-2 bottom-8">
+                  {chartDots.map((dot) => (
+                    <div
+                      key={dot.date}
+                      className="absolute w-3 h-3 rounded-full bg-[#00a97f] border-2 border-white shadow-sm"
+                      style={{
+                        left: `${dot.x}%`,
+                        top: `${dot.y}%`,
+                        transform: "translate(-50%, -50%)",
+                      }}
+                      title={`${dot.steps.toLocaleString()} steps`}
+                    />
+                  ))}
+                </div>
+
+                <div className="absolute bottom-2 left-4 right-4 flex justify-between text-[10px] text-gray-400">
+                  {activityPoints.map((point, index) => (
+                    <span key={`${point.label}-${index}`}>
+                      {selectedRange === "30d" && index % 3 !== 0 ? "" : point.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full min-h-[130px] items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 text-xs text-gray-400">
+                No activity data available yet.
+              </div>
+            )}
           </div>
         </div>
 
@@ -82,59 +260,83 @@ export default function HomeScreen({ setActiveTab }) {
             <p className="text-xs font-medium text-gray-500 mb-0.5 flex items-center gap-1">
               <Flame className="w-3 h-3" /> Calories Burned
             </p>
+
             <div className="flex items-baseline gap-2">
-              <h3 className="text-lg font-semibold">2,450 <span className="text-xs font-normal text-gray-500">kcal</span></h3>
+              <h3 className="text-lg font-semibold">
+                {dashboardStats.caloriesBurned}
+                <span className="text-xs font-normal text-gray-500"> kcal</span>
+              </h3>
             </div>
           </div>
+
           <div>
             <p className="text-xs font-medium text-gray-500 mb-0.5 flex items-center gap-1">
               <Clock className="w-3 h-3" /> Active Time
             </p>
+
             <div className="flex items-baseline gap-2">
-              <h3 className="text-lg font-semibold">85 <span className="text-xs font-normal text-gray-500">min</span></h3>
+              <h3 className="text-lg font-semibold">
+                {dashboardStats.activeMinutes}
+                <span className="text-xs font-normal text-gray-500"> min</span>
+              </h3>
             </div>
           </div>
+
           <div>
             <p className="text-xs font-medium text-gray-500 mb-0.5 flex items-center gap-1">
               <Activity className="w-3 h-3" /> Avg. Heart Rate
             </p>
+
             <div className="flex items-baseline gap-2">
-              <h3 className="text-lg font-semibold">112 <span className="text-xs font-normal text-gray-500">bpm</span></h3>
+              <h3 className="text-lg font-semibold">
+                {dashboardStats.averageHeartRate}
+                <span className="text-xs font-normal text-gray-500"> bpm</span>
+              </h3>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Start Creating Content Section */}
+      {/* Quick Actions */}
       <div className="flex-shrink-0 mb-5">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-xs font-semibold">Quick Actions</h3>
         </div>
-        
+
         <div className="grid grid-cols-2 gap-4">
-          <button 
-            onClick={() => setActiveTab?.('activities')}
+          <button
+            onClick={() => setActiveTab?.("activities")}
             className="flex items-center gap-3 p-3 border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all bg-white text-left group cursor-pointer"
           >
             <div className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center flex-shrink-0 bg-white group-hover:bg-gray-50">
               <UserPlus className="w-4 h-4 text-gray-600" />
             </div>
+
             <div>
-              <h4 className="text-xs font-semibold text-[#2b2b2b]">Log a Workout</h4>
-              <p className="text-[10px] text-gray-500 mt-0.5">Manually enter your recent activity</p>
+              <h4 className="text-xs font-semibold text-[#2b2b2b]">
+                Log a Workout
+              </h4>
+              <p className="text-[10px] text-gray-500 mt-0.5">
+                Manually enter your recent activity
+              </p>
             </div>
           </button>
-          
-          <button 
-            onClick={() => setActiveTab?.('nutrition')}
+
+          <button
+            onClick={() => setActiveTab?.("nutrition")}
             className="flex items-center gap-3 p-3 border border-gray-200 rounded-xl hover:border-gray-300 hover:shadow-sm transition-all bg-white text-left group cursor-pointer"
           >
             <div className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center flex-shrink-0 bg-white group-hover:bg-gray-50">
               <Edit3 className="w-4 h-4 text-gray-600" />
             </div>
+
             <div>
-              <h4 className="text-xs font-semibold text-[#2b2b2b]">Add a Meal</h4>
-              <p className="text-[10px] text-gray-500 mt-0.5">Track your calories and macros</p>
+              <h4 className="text-xs font-semibold text-[#2b2b2b]">
+                Add a Meal
+              </h4>
+              <p className="text-[10px] text-gray-500 mt-0.5">
+                Track your calories and macros
+              </p>
             </div>
           </button>
         </div>
@@ -142,83 +344,119 @@ export default function HomeScreen({ setActiveTab }) {
 
       {/* Bottom Split Section */}
       <div className="flex-1 min-h-0 flex gap-6 overflow-hidden">
-        
         {/* Trending Recipes */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <div className="flex items-center justify-between mb-2 flex-shrink-0">
             <h3 className="text-xs font-semibold">Trending Recipes</h3>
-            <button 
-              onClick={() => setActiveTab?.('meals')}
+
+            <button
+              onClick={() => setActiveTab?.("meals")}
               className="flex items-center gap-1 text-[10px] font-semibold text-[#00a97f] hover:text-[#008a68] transition-colors group cursor-pointer"
             >
               All recipes
               <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform duration-200" />
             </button>
           </div>
-          
-          <div className="flex-1 min-h-0 grid grid-cols-2 gap-4">
-            {/* Recipe 1 */}
-            <div className="flex flex-col h-full min-h-0 group cursor-pointer">
-              <div className="flex-1 min-h-0 relative w-full rounded-xl overflow-hidden mb-2 bg-gray-100">
-                <img 
-                  src="https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&q=80&w=800" 
-                  alt="High-Protein Avocado Toast" 
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              </div>
-              <div className="flex-shrink-0">
-                <p className="text-[10px] font-semibold text-[#00a97f] mb-1">Breakfast • 15 min</p>
-                <div className="flex items-start justify-between mb-1">
-                  <h4 className="text-sm font-semibold group-hover:text-[#00a97f] transition-colors truncate pr-2">High-Protein Avocado Toast</h4>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
-                </div>
-                <p className="text-xs text-gray-500 mb-2 line-clamp-2">A quick, easy, and nutrient-dense breakfast packed with healthy fats to start your day right.</p>
-              </div>
-            </div>
 
-            {/* Recipe 2 */}
-            <div className="flex flex-col h-full min-h-0 group cursor-pointer">
-              <div className="flex-1 min-h-0 relative w-full rounded-xl overflow-hidden mb-2 bg-gray-100">
-                <img 
-                  src="https://images.unsplash.com/photo-1543339308-43e59d6b73a6?auto=format&fit=crop&q=80&w=800" 
-                  alt="Grilled Chicken Salad" 
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+          <div className="flex-1 min-h-0 rounded-xl border border-gray-200 bg-white overflow-hidden">
+            {trendingRecipes.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 h-full">
+                {trendingRecipes.map((recipe) => (
+                  <button
+                    key={recipe.id}
+                    onClick={() => setActiveTab?.("meals")}
+                    className="group flex flex-col text-left overflow-hidden rounded-xl border border-gray-200 bg-white hover:border-[#00a97f] hover:shadow-sm transition-all cursor-pointer"
+                  >
+                    <div className="h-72 w-full overflow-hidden bg-gray-100">
+                      <img
+                        src={recipe.image_url}
+                        alt={recipe.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+
+                    <div className="p-3 flex-1">
+                      <p className="text-[10px] font-semibold text-[#00a97f] mb-1">
+                        High Protein • Recipe
+                      </p>
+
+                      <div className="flex items-start justify-between gap-3">
+                        <h4 className="text-sm font-semibold text-[#2b2b2b] line-clamp-2">
+                          {recipe.title}
+                        </h4>
+
+                        <ArrowUpRight className="w-3.5 h-3.5 text-gray-400 group-hover:text-[#00a97f] flex-shrink-0 mt-0.5" />
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 mt-3">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-orange-50 border border-orange-100 text-[10px] font-medium text-orange-600">
+                          <Flame className="w-3 h-3" />
+                          {recipe.nutritional_values?.calories ?? 0} kcal
+                        </span>
+
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#e6f7f2] border border-[#bdeade] text-[10px] font-medium text-[#008a68]">
+                          <Activity className="w-3 h-3" />
+                          {recipe.nutritional_values?.protein_g ?? 0}g Pro
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
               </div>
-              <div className="flex-shrink-0">
-                <p className="text-[10px] font-semibold text-[#00a97f] mb-1">Lunch • 25 min</p>
-                <div className="flex items-start justify-between mb-1">
-                  <h4 className="text-sm font-semibold group-hover:text-[#00a97f] transition-colors truncate pr-2">Grilled Chicken Salad</h4>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
-                </div>
-                <p className="text-xs text-gray-500 mb-2 line-clamp-2">Refreshing and packed with lean protein. The perfect post-workout meal for recovery.</p>
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center text-center p-6">
+                <p className="text-sm font-semibold text-[#2b2b2b]">
+                  No trending recipes yet.
+                </p>
+
+                <p className="text-xs text-gray-500 mt-1">
+                  Recipes will appear here once real recipe data is available.
+                </p>
+
+                <button
+                  onClick={() => setActiveTab?.("meals")}
+                  className="mt-4 flex items-center gap-1 text-xs font-semibold text-[#00a97f] hover:text-[#008a68] transition-colors cursor-pointer"
+                >
+                  Browse recipes
+                  <ArrowRight className="w-3 h-3" />
+                </button>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
         {/* Friends List / Empty State */}
         <div className="w-[240px] flex flex-col flex-shrink-0 overflow-hidden">
           <h3 className="text-xs font-semibold mb-3 flex-shrink-0">Friends</h3>
+
           <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
-            
             {friends.length > 0 ? (
               <div className="space-y-3">
                 {friends.map((member, idx) => (
-                  <div key={idx} className="flex items-center justify-between group cursor-pointer">
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between group cursor-pointer"
+                  >
                     <div className="flex items-center gap-3">
                       <div className="relative">
-                        <img 
-                          src={member.avatar} 
-                          alt={member.name} 
+                        <img
+                          src={member.avatar}
+                          alt={member.name}
                           className="w-8 h-8 rounded-full object-cover"
                         />
                       </div>
+
                       <div>
-                        <h4 className="text-xs font-medium text-[#2b2b2b] group-hover:text-[#00a97f] transition-colors">{member.name}</h4>
-                        <p className="text-[10px] text-gray-500">Friends since {member.date}</p>
+                        <h4 className="text-xs font-medium text-[#2b2b2b] group-hover:text-[#00a97f] transition-colors">
+                          {member.name}
+                        </h4>
+
+                        <p className="text-[10px] text-gray-500">
+                          Friends since {member.date}
+                        </p>
                       </div>
                     </div>
+
                     {member.active && (
                       <div className="w-1.5 h-1.5 rounded-full bg-[#00a97f]"></div>
                     )}
@@ -227,17 +465,21 @@ export default function HomeScreen({ setActiveTab }) {
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-center space-y-3 pb-6">
-                <span className="text-4xl" role="img" aria-label="sad">😔</span>
-                <p className="text-xs text-gray-500 px-4">You don't have any friends added yet.</p>
+                <span className="text-4xl" role="img" aria-label="sad">
+                  😔
+                </span>
+
+                <p className="text-xs text-gray-500 px-4">
+                  You don't have any friends added yet.
+                </p>
+
                 <button className="text-xs font-semibold text-[#00a97f] hover:text-[#008a68] transition-colors cursor-pointer">
                   Add Friends
                 </button>
               </div>
             )}
-
           </div>
         </div>
-
       </div>
     </div>
   );

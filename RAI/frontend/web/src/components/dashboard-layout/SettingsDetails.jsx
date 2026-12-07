@@ -1,6 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UploadCloud, Mail, AlertCircle, CheckCircle, User } from 'lucide-react';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
+const buildImageUrl = (imageUrl) => {
+  if (!imageUrl) return null;
+  if (imageUrl.startsWith('http')) return imageUrl;
+  return `${API_BASE_URL}${imageUrl}`;
+};
 
 export default function SettingsDetails({ userData, setUserData }) {
   const [detailsFormData, setDetailsFormData] = useState({
@@ -9,6 +17,29 @@ export default function SettingsDetails({ userData, setUserData }) {
   const [detailsError, setDetailsError] = useState(null);
   const [detailsSuccess, setDetailsSuccess] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [cartoonLoading, setCartoonLoading] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const profileBanner =
+  userData?.profile_theme?.banner_gradient ||
+  userData?.profileTheme?.banner_gradient ||
+  'linear-gradient(135deg, #3f3f4f, #2a2a2a)';
+
+  const bannerTextColor =
+    userData?.profile_theme?.text_color ||
+    userData?.profileTheme?.text_color ||
+    '#FFFFFF';
+
+  const originalProfileImage =
+  userData?.profileImage || buildImageUrl(userData?.profile_image_url);
+
+  const cartoonProfileImage = buildImageUrl(userData?.cartoon_avatar_url);
+
+  const displayedProfileImage =
+    userData?.use_cartoon_avatar && cartoonProfileImage
+      ? cartoonProfileImage
+      : originalProfileImage;
 
   useEffect(() => {
     if (userData?.username) {
@@ -35,8 +66,8 @@ export default function SettingsDetails({ userData, setUserData }) {
     setDetailsLoading(true);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/users/me", {
-        method: "PUT", 
+      const response = await fetch(`${API_BASE_URL}/auth/me`, {
+        method: "PATCH", 
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${localStorage.getItem('access_token')}`
@@ -51,7 +82,20 @@ export default function SettingsDetails({ userData, setUserData }) {
         return;
       }
 
-      setUserData(prev => ({ ...prev, username: detailsFormData.username }));
+      const data = await response.json();
+
+      setUserData(prev => ({
+        ...prev,
+        ...data,
+        profileImage: buildImageUrl(data.profile_image_url),
+        cartoonAvatar: buildImageUrl(data.cartoon_avatar_url),
+      }));
+
+      setDetailsFormData(prev => ({
+        ...prev,
+        username: data.username,
+      }));
+
       setDetailsSuccess(true);
       setTimeout(() => setDetailsSuccess(false), 3000);
     } catch {
@@ -59,6 +103,141 @@ export default function SettingsDetails({ userData, setUserData }) {
     } finally {
       setDetailsLoading(false);
     }
+  };
+
+  const handleProfileImageUpload = async (file) => {
+    if (!file) return;
+
+    const allowedTypes = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/jpg', 'image/gif'];
+
+    if (!allowedTypes.includes(file.type)) {
+      setDetailsError('Only SVG, PNG, JPG and GIF images are allowed.');
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      setDetailsError('Profile image must be smaller than 2 MB.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    setImageUploading(true);
+    setDetailsError(null);
+    setDetailsSuccess(false);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/me/profile-image`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('access_token')}`
+        },
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setDetailsError(data.detail || 'Failed to upload profile image.');
+        return;
+      }
+
+      setUserData(prev => ({
+        ...prev,
+        ...data,
+        profileImage: buildImageUrl(data.profile_image_url),
+      }));
+
+      setDetailsSuccess(true);
+      setTimeout(() => setDetailsSuccess(false), 3000);
+    } catch {
+      setDetailsError('Network error. Is your backend running?');
+    } finally {
+      setImageUploading(false);
+    }
+  };
+
+  const handleCartoonify = async () => {
+    if (!originalProfileImage) {
+      setDetailsError('Upload a profile image before generating a cartoon avatar.');
+      return;
+    }
+
+    setCartoonLoading(true);
+    setDetailsError(null);
+    setDetailsSuccess(false);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/me/cartoon-avatar`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('access_token')}`
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setDetailsError(data.detail || 'Failed to generate cartoon avatar.');
+        return;
+      }
+
+      setUserData(prev => ({
+        ...prev,
+        ...data,
+        profileImage: buildImageUrl(data.profile_image_url),
+        cartoonAvatar: buildImageUrl(data.cartoon_avatar_url),
+      }));
+
+      setDetailsSuccess(true);
+      setTimeout(() => setDetailsSuccess(false), 3000);
+    } catch {
+      setDetailsError('Network error. Is your backend running?');
+    } finally {
+      setCartoonLoading(false);
+    }
+  };
+
+  const handleRestoreOriginal = async () => {
+    setCartoonLoading(true);
+    setDetailsError(null);
+    setDetailsSuccess(false);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/me/cartoon-avatar/revert`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('access_token')}`
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setDetailsError(data.detail || 'Failed to restore original profile image.');
+        return;
+      }
+
+      setUserData(prev => ({
+        ...prev,
+        ...data,
+        profileImage: buildImageUrl(data.profile_image_url),
+        cartoonAvatar: buildImageUrl(data.cartoon_avatar_url),
+      }));
+
+      setDetailsSuccess(true);
+      setTimeout(() => setDetailsSuccess(false), 3000);
+    } catch {
+      setDetailsError('Network error. Is your backend running?');
+    } finally {
+      setCartoonLoading(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    handleProfileImageUpload(e.dataTransfer.files?.[0]);
   };
 
   return (
@@ -134,16 +313,18 @@ export default function SettingsDetails({ userData, setUserData }) {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 py-8">
             <div>
               <div className="text-sm font-semibold text-[#2b2b2b]">Your photo</div>
-              <div className="text-xs text-[#c5c5c5] mt-1">This will be displayed on your profile.</div>
+              <div className="text-xs text-[#c5c5c5] mt-1">
+                This will be displayed on your profile.
+              </div>
             </div>
+
             <div className="lg:col-span-2 flex flex-col sm:flex-row items-start gap-6 max-w-2xl">
-              
               {/* Image / Fallback Container */}
-              {userData?.profileImage ? (
-                <img 
-                  src={userData.profileImage} 
-                  alt="Avatar" 
-                  className="w-16 h-16 rounded-full object-cover border border-[#e5e5e5] flex-shrink-0" 
+              {displayedProfileImage ? (
+                <img
+                  src={displayedProfileImage}
+                  alt="Avatar"
+                  className="w-16 h-16 rounded-full object-cover border border-[#e5e5e5] flex-shrink-0"
                 />
               ) : (
                 <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center border border-[#e5e5e5] flex-shrink-0">
@@ -151,12 +332,133 @@ export default function SettingsDetails({ userData, setUserData }) {
                 </div>
               )}
 
-              <div className="flex-1 w-full border-2 border-dashed border-[#e5e5e5] rounded-2xl p-6 flex flex-col items-center justify-center hover:bg-gray-50 transition-colors cursor-pointer group">
-                <div className="w-10 h-10 bg-white border border-[#e5e5e5] rounded-full flex items-center justify-center mb-3 group-hover:shadow-sm transition-all">
-                  <UploadCloud className="w-5 h-5 text-[#2b2b2b]" />
+              <div className="flex-1 w-full flex flex-col gap-3">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/svg+xml,image/png,image/jpeg,image/gif"
+                  className="hidden"
+                  onChange={(e) => handleProfileImageUpload(e.target.files?.[0])}
+                />
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={handleDrop}
+                  className={`w-full border-2 border-dashed border-[#e5e5e5] rounded-2xl p-6 flex flex-col items-center justify-center hover:bg-gray-50 transition-colors cursor-pointer group ${
+                    imageUploading ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  <div className="w-10 h-10 bg-white border border-[#e5e5e5] rounded-full flex items-center justify-center mb-3 group-hover:shadow-sm transition-all">
+                    <UploadCloud className="w-5 h-5 text-[#2b2b2b]" />
+                  </div>
+
+                  <p className="text-sm text-[#2b2b2b]">
+                    <span className="text-[#00a97f] font-semibold">
+                      {imageUploading ? 'Uploading...' : 'Click to upload'}
+                    </span>{' '}
+                    or drag and drop
+                  </p>
+
+                  <p className="text-xs text-[#c5c5c5] mt-1">
+                    SVG, PNG, JPG or GIF (max. 2 MB)
+                  </p>
                 </div>
-                <p className="text-sm text-[#2b2b2b]"><span className="text-[#00a97f] font-semibold">Click to upload</span> or drag and drop</p>
-                <p className="text-xs text-[#c5c5c5] mt-1">SVG, PNG, JPG or GIF (max. 800x400px)</p>
+
+                <div className="w-full flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCartoonify}
+                    disabled={cartoonLoading || imageUploading || !originalProfileImage}
+                    className={`px-5 py-2.5 text-sm font-semibold text-white bg-[#00a97f] rounded-xl hover:bg-[#008a68] transition-colors ${
+                      cartoonLoading || imageUploading || !originalProfileImage
+                        ? 'opacity-50 cursor-not-allowed'
+                        : ''
+                    }`}
+                  >
+                    {cartoonLoading ? 'Generating...' : 'Cartoonify!'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleRestoreOriginal}
+                    disabled={
+                      cartoonLoading ||
+                      !userData?.cartoon_avatar_url ||
+                      !userData?.use_cartoon_avatar
+                    }
+                    className={`px-5 py-2.5 text-sm font-semibold text-[#2b2b2b] bg-white border border-[#e5e5e5] rounded-xl hover:bg-gray-50 transition-colors ${
+                      cartoonLoading ||
+                      !userData?.cartoon_avatar_url ||
+                      !userData?.use_cartoon_avatar
+                        ? 'opacity-50 cursor-not-allowed'
+                        : ''
+                    }`}
+                  >
+                    Restore original
+                  </button>
+                </div>
+
+                <p className="text-xs text-[#c5c5c5]">
+                  {userData?.use_cartoon_avatar
+                    ? 'Current photo: Cartoon avatar'
+                    : 'Current photo: Original profile photo'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+                    {/* Banner */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 py-8">
+            <div>
+              <div className="text-sm font-semibold text-[#2b2b2b]">Your banner</div>
+              <div className="text-xs text-[#c5c5c5] mt-1">
+                This banner is generated from your profile photo.
+              </div>
+            </div>
+
+            <div className="lg:col-span-2 max-w-2xl">
+              <div
+                className="relative h-28 w-full overflow-hidden rounded-2xl border border-[#e5e5e5] shadow-sm"
+                style={{ background: profileBanner }}
+              >
+                <div className="absolute inset-0 bg-black/15" />
+
+                <div className="relative z-10 flex h-full items-center gap-4 px-6">
+                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-white p-[2px] shadow-md">
+                    {displayedProfileImage ? (
+                      <img
+                        src={displayedProfileImage}
+                        alt="Profile banner avatar"
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center rounded-full bg-white/20">
+                        <User className="h-7 w-7 text-white" />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-sm font-bold"
+                      style={{ color: bannerTextColor }}
+                    >
+                      {userData?.username || 'Guest User'}
+                    </p>
+                    <p
+                      className="mt-0.5 truncate text-xs opacity-80"
+                      style={{ color: bannerTextColor }}
+                    >
+                      {userData?.email || 'guest@example.com'}
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
