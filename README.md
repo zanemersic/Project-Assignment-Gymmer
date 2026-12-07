@@ -29,7 +29,7 @@ Ensure your local environment has the following installed:
 The project is fully containerized. To initialize the application and start all the Docker containers, use the provided Python setup script:
 
 ### Primary Method: Python Setup Script
-1. Clone the repository: `git clone https://github.com/leoncvenk/Project-Assignment-Gymmer.git`
+1. Clone the repository: `git clone https://github.com/zanemersic/Project-Assignment-Gymmer.git`
 2. Navigate into the directory: `cd Project-Assignment-Gymmer`
 3. Run the setup script: `python start_project.py`
 
