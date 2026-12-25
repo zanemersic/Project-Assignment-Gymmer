@@ -101,6 +101,24 @@ API documentation:
 http://localhost:8000/docs
 ```
 
+### Demo account
+
+`python start_project.py --demo` in the repository root does all of this in Docker. For a native backend, run the seeder yourself.
+
+The seeder creates the account `test@test.com` with the password `testtest`, a completed profile, 60 foods, and 14 days of food entries and activity. It needs a MongoDB server on this computer, or the `demo-mongo` container, and a `DB_NAME` that starts with `gymmer_demo`. It refuses any other target. Run it in the backend directory:
+
+```bash
+MONGO_URI=mongodb://127.0.0.1:27017 DB_NAME=gymmer_demo python -m scripts.seed_demo
+```
+
+In PowerShell:
+
+```powershell
+$env:MONGO_URI = "mongodb://127.0.0.1:27017"; $env:DB_NAME = "gymmer_demo"; python -m scripts.seed_demo
+```
+
+Start the backend with the same two variables to use the demo data. Every run resets the food entries, activity, nutrition target, profile and password of the demo account, and moves the 14 days so that they end today. Other accounts in the database stay unchanged.
+
 ---
 
 # Run Frontend

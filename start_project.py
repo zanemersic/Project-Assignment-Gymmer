@@ -27,6 +27,7 @@ SERVICES = {
     "NPO": {"mosquitto": [1883, 9001]},
     ".": {"orv-api": [8001], "rai-backend": [8000], "rai-web": [5173]},
 }
+DEMO_SERVICE = "demo-mongo"  # Only in docker-compose.demo.yml, without a published port
 
 # These run inside the backend container, with the endpoints that the backend really uses.
 BACKEND_TO_ORV = """
@@ -96,10 +97,12 @@ def prompt_required(read, prompt):
 def build_mongo_uri(username, password):
     return f"mongodb+srv://{quote(username, safe='')}:{quote(password, safe='')}@{MONGO_HOST}/?appName=RAI"
 
-def setup_envs(mobile=True):
+def setup_envs(mobile=True, demo=False):
     print("\n--- Environment Setup (.env) ---")
     missing = [name for name in ENV_FILES if not (PROJECT_ROOT / name).is_file()
-               and (mobile or not name.startswith(MOBILE_DIR))]
+               and (mobile or not name.startswith(MOBILE_DIR))
+               # Demo mode needs no Atlas credentials, and Compose then treats this file as optional.
+               and not (demo and name == "RAI/backend/.env")]
     if not missing:
         print("All required .env files already exist. Skipping setup.\n")
         return
@@ -144,7 +147,10 @@ MQTT_PORT=1883
 
 def warn_loopback_endpoints(ppr=False):
     """Inside the backend container, localhost is the container itself, not this computer."""
-    for line in (PROJECT_ROOT / "RAI/backend/.env").read_text(encoding="utf-8-sig", errors="replace").splitlines():
+    path = PROJECT_ROOT / "RAI/backend/.env"
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         key, _, value = line.partition("=")
         key = key.removeprefix("export ").strip()
         if key in (("MQTT_BROKER_HOST",) if ppr else ("ORV_API_URL", "MQTT_BROKER_HOST")) and re.match(
@@ -201,13 +207,19 @@ def check_prerequisites(mobile=True):
 def resolve(cmd):
     return [find_executable(cmd[0]) or cmd[0], *cmd[1:]]
 
-def run_cmd(cmd, cwd=".", wait=True):
+def compose(cwd=".", ppr=False, demo=False):
+    """Return the start of a Compose command, with the override files that it needs."""
+    overrides = [name for name, used in (("ppr", ppr), ("demo", demo)) if used] if cwd == "." else []
+    files = ["docker-compose.yml", *(f"docker-compose.{name}.yml" for name in overrides)] if overrides else []
+    return ["docker", "compose", *(part for file in files for part in ("-f", file))]
+
+def run_cmd(cmd, cwd=".", wait=True, stdin=None):
     print(f"Running in '{cwd}': {' '.join(cmd)}")
     
     cmd = resolve(cmd)
     cwd = PROJECT_ROOT / cwd
     if wait:
-        subprocess.run(cmd, cwd=cwd, check=True)
+        subprocess.run(cmd, cwd=cwd, stdin=stdin, check=True)
     else:
         return subprocess.Popen(cmd, cwd=cwd)
 
@@ -242,16 +254,24 @@ def plan_services(args):
     """Return {folder: services to start}. Services that already run are left alone."""
     plan = {}
     for cwd, services in SERVICES.items():
-        running = running_services(cwd) & set(services)
+        known = set(services)
+        if cwd == ".":
+            known.add(DEMO_SERVICE)  # Also without --demo, to detect containers of an earlier demo
+            if args.demo:
+                services = {DEMO_SERVICE: [], **services}
+        running = running_services(cwd) & known
         if running:
+            stop_hint = " ".join([*compose(cwd, demo=DEMO_SERVICE in running), "stop", *sorted(running)])
             print(f"Already running, will not be restarted or stopped: {', '.join(sorted(running))}")
             print("WARNING: These containers keep the configuration they were started with, including --ppr and old "
-                  f".env values.\nTo apply the current one, first run in {PROJECT_ROOT / cwd}: "
-                  f"docker compose stop {' '.join(sorted(running))}")
-            if cwd == "." and (args.build or args.ppr):
+                  f".env values.\nTo apply the current one, first run in {PROJECT_ROOT / cwd}: {stop_hint}")
+            if cwd == "." and (args.build or args.ppr or args.demo):
                 raise StartupError(
-                    "--build and --ppr must recreate containers, but some already run.\n"
-                    f"Stop them first, in {PROJECT_ROOT}: docker compose stop {' '.join(sorted(running))}")
+                    "--build, --ppr and --demo must recreate containers, but some already run.\n"
+                    f"Stop them first, in {PROJECT_ROOT}: {stop_hint}")
+            if DEMO_SERVICE in running:
+                raise StartupError("Containers from --demo already run. They use the demo database.\n"
+                                   f"Stop them first, in {PROJECT_ROOT}: {stop_hint}")
         plan[cwd] = [name for name in services if name not in running]
         for name in plan[cwd]:
             for port in services[name]:
@@ -296,7 +316,7 @@ def probe_container(service, *cmd):
         raise ValueError((result.stderr.strip() or f"exit code {result.returncode}").splitlines()[-1])
     return result.stdout.strip()
 
-def docker_checks(ppr):
+def docker_checks(ppr, demo=False):
     """Return (name, what a success proves, probe, hint) for every Docker service and connection."""
     env_hint = "Check {} in RAI/backend/.env. Without that line, the local service is used."
     checks = [
@@ -306,6 +326,7 @@ def docker_checks(ppr):
          lambda: probe_http("http://127.0.0.1:8001/openapi.json"), "Run: docker compose logs orv-api"),
         ("RAI backend", "health: API and MongoDB respond",
          lambda: probe_http("http://127.0.0.1:8000/health/db"),
+         f"Run: {' '.join(compose(demo=True))} logs rai-backend {DEMO_SERVICE}" if demo else
          "Run: docker compose logs rai-backend. For HTTP 503 or a timeout, check MONGO_URI in RAI/backend/.env, "
          "the internet connection and the IP access list in MongoDB Atlas."),
         ("Web app", "connectivity: page is served",
@@ -365,7 +386,7 @@ def stop_services(started, processes):
 
     steps = [(f"Expo (process {p.pid})", lambda p=p: stop_process(p)) for p in processes]
     for cwd, services in reversed(started):
-        cmd = ["docker", "compose", "stop", *services]
+        cmd = [*compose(cwd, demo=DEMO_SERVICE in services), "stop", *services]
         steps.append((f"{', '.join(services)} (in {PROJECT_ROOT / cwd}: {' '.join(cmd)})",
                       lambda cmd=cmd, cwd=cwd: subprocess.run(
                           resolve(cmd), cwd=PROJECT_ROOT / cwd, stdin=subprocess.DEVNULL, timeout=60, check=True)))
@@ -398,6 +419,8 @@ def parse_args(argv=None):
                       help="rebuild the Docker images, needed after Dockerfile, dependency or PPR changes")
     parser.add_argument("--ppr", action="store_true",
                         help="use the local MPI endpoint of ORV for food recognition, only for this run")
+    parser.add_argument("--demo", action="store_true",
+                        help="use a local demo database and reset its demo account, without MongoDB Atlas")
     parser.add_argument("--no-mobile", action="store_true", help="use only the Docker services, without Expo")
     parser.add_argument("--expo-port", type=port_number, default=8081, metavar="PORT",
                         help="port of the Expo server (default: %(default)s)")
@@ -409,13 +432,15 @@ def run_services(args, started, processes):
     for cwd, services in plan_services(args).items():
         if not services:
             continue
-        files = ["-f", "docker-compose.yml", "-f", "docker-compose.ppr.yml"] if args.ppr and cwd == "." else []
         # Without renewed volumes, the web container keeps its old node_modules after a rebuild.
         flags = ["--build", "--renew-anon-volumes"] if args.build and cwd == "." else []
+        if args.demo and cwd == ".":
+            # "docker compose down" keeps demo-mongo but removes its network, so it could not start again.
+            flags.append("--force-recreate")
         # Recorded first, because an interrupted "up" can leave some containers running.
         started.append((cwd, services))
         # --no-deps keeps Compose from recreating a dependency that already runs.
-        run_cmd(["docker", "compose", *files, "up", "-d", "--no-deps", *flags, *services], cwd=cwd)
+        run_cmd([*compose(cwd, args.ppr, args.demo), "up", "-d", "--no-deps", *flags, *services], cwd=cwd)
 
     if not args.no_mobile:
         print("\n--- Preparing RAI Mobile Frontend (Native Expo) ---")
@@ -423,7 +448,12 @@ def run_services(args, started, processes):
         install_mobile_dependencies()
 
     print(f"\n--- Waiting for Docker Services (up to {READY_TIMEOUT} seconds) ---")
-    wait_ready(docker_checks(args.ppr))
+    wait_ready(docker_checks(args.ppr, args.demo))
+
+    if args.demo:
+        print("\n--- Resetting Demo Data ---")
+        run_cmd([*compose(demo=True), "exec", "-T", "rai-backend", "python", "-m", "scripts.seed_demo"],
+                stdin=subprocess.DEVNULL)
 
     expo = None
     if not args.no_mobile:
@@ -437,7 +467,7 @@ def run_services(args, started, processes):
                      "See the Expo output above.")], expo)
 
     print("\n--- Confirming That All Services Are Still Ready ---")
-    wait_ready(docker_checks(args.ppr), expo)
+    wait_ready(docker_checks(args.ppr, args.demo), expo)
 
     local_ip = get_default_ip()
     print("\n" + "=" * 60)
@@ -450,6 +480,9 @@ def run_services(args, started, processes):
     if expo:
         print(f"Mobile API Target:      http://{local_ip}:8000")
         print("\nScan the QR code in the Expo output above with your phone.")
+    if args.demo:
+        # The same values as in RAI/backend/scripts/seed_demo.py.
+        print("\nDemo login:             test@test.com / testtest (for demonstrations only)")
     print("\nPress CTRL+C to stop everything that this run started.")
     print("=" * 60 + "\n")
 
@@ -467,7 +500,7 @@ def main(argv=None):
     try:
         if not args.setup:
             check_prerequisites(mobile)
-        setup_envs(mobile)
+        setup_envs(mobile, args.demo)
         if args.setup:
             return
         warn_loopback_endpoints(args.ppr)

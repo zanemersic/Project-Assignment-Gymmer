@@ -24,6 +24,18 @@ jobs:
           - python-version: "3.11"
             db-suffix: py311
 
+    # A new, empty database for every run. Do not use the shared Atlas database here.
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 127.0.0.1:27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,18 +52,12 @@ jobs:
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
 
-      - name: Clean backend test database
-        working-directory: RAI/backend
-        run: python scripts/clear_test_db.py
-        env:
-          MONGO_URI: ${{ secrets.MONGO_URI }}
-          TEST_DB_NAME: rai_test_${{ matrix.db-suffix }}
-
       - name: Run backend tests
         working-directory: RAI/backend
         run: pytest -v
         env:
-          MONGO_URI: ${{ secrets.MONGO_URI }}
+          MONGO_URI: mongodb://127.0.0.1:27017
+          DEMO_TEST_MONGO_URI: mongodb://127.0.0.1:27017
           DB_NAME: rai_test_${{ matrix.db-suffix }}
 
   web-check:

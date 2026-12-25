@@ -93,7 +93,7 @@ python main.py path/to/image.jpg food
 python main.py path/to/image.jpg gym
 ```
 
-Results are printed as JSON and annotated images are saved to the appropriate output directory.
+Results are printed as JSON and annotated images are saved to `runs/food` or `runs/gym`, which Git ignores. The API saves no images.
 
 ---
 
