@@ -1,8 +1,6 @@
 import uvicorn
 import json
 import logging
-import os
-import shutil
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from main import detect_food, predict_food, predict_gym
@@ -20,22 +18,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Pomožna funkcija, za shranjevanje slik
+# Pomožna funkcija: slika gre v obdelavo neposredno, brez zapisa na disk
 def process_upload(file: UploadFile, predict_function, model_path):
-    temp_dir = "test-images"
-    os.makedirs(temp_dir, exist_ok=True)
-    temp_image_path = os.path.join(temp_dir, f"temp_{file.filename}")
-    
-    with open(temp_image_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    result_string = predict_function(temp_image_path, model_path)
-    result_data = json.loads(result_string)
-    
-    if os.path.exists(temp_image_path):
-        os.remove(temp_image_path)
-        
-    return result_data
+    return json.loads(predict_function(file.file, model_path))
 
 # ---------------------------------------------------------
 # 1. API KONČNA TOČKA ZA HRANO

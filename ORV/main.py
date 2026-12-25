@@ -5,25 +5,25 @@ import cv2 as cv
 
 from process import process_image 
 
-def predict_food(image_path, model_path):
+def predict_food(image_path, model_path, save_dir=None):
     print("Processing image...")
     img = process_image(image_path, is_gym=False)
     
     if img is None:
         return json.dumps({"error": "Image could not be loaded or processed."})
 
-    return detect_food(img, model_path)
+    return detect_food(img, model_path, save_dir)
 
 
-def detect_food(img, model_path):
+def detect_food(img, model_path, save_dir=None):
     """Prepozna hrano na že obdelani sliki (BGR), brez dodatnega popravka kontrasta."""
     # Opomba: Ko bo to postalo API strežnik, bomo model naložili samo enkrat ob zagonu, 
     # da ne izgubljamo časa pri vsaki sliki. Za testiranje pa je tukaj.
     model = YOLO(model_path)
 
     print("Searching for food in the image...")
-    results = model.predict(source=img, save=True, save_dir="test-images/results_food")
-    # save=True bo shranil sliko z narisanimi okvirčki, save_dir pa določa, kam se shranijo te slike.
+    results = model.predict(source=img, save=save_dir is not None, save_dir=save_dir)
+    # Slika z narisanimi okvirčki se shrani samo, če je podan save_dir.
 
     response = {"found": []}
     
@@ -51,7 +51,7 @@ def detect_food(img, model_path):
     return json.dumps(response, indent=4)
 
 
-def predict_gym(image_path, model_path):
+def predict_gym(image_path, model_path, save_dir=None):
     print("Processing image...")
     # Uporabimo univerzalno funkcijo process_image namesto GymProcessor
     img = process_image(image_path, is_gym=True)
@@ -64,8 +64,8 @@ def predict_gym(image_path, model_path):
     model = YOLO(model_path)
 
     print("Searching for gym equipment in the image...")
-    results = model.predict(source=img, save=True, save_dir="test-images/results_gym")
-    # save=True bo shranil sliko z narisanimi okvirčki, save_dir pa določa, kam se shranijo te slike.
+    results = model.predict(source=img, save=save_dir is not None, save_dir=save_dir)
+    # Slika z narisanimi okvirčki se shrani samo, če je podan save_dir.
 
     response = {"found": []}
     
@@ -97,13 +97,14 @@ if __name__ == "__main__":
         
     test_image = sys.argv[1]
     model_type = sys.argv[2].lower()
+    save_dir = f"runs/{model_type}"  # Git ignorira mapo runs
     
     if model_type == "food":
         path_model = r"models/food/best.pt"
-        output_json = predict_food(test_image, path_model)
+        output_json = predict_food(test_image, path_model, save_dir)
     elif model_type == "gym":
         path_model = r"models/gym/best.pt"
-        output_json = predict_gym(test_image, path_model)
+        output_json = predict_gym(test_image, path_model, save_dir)
     else:
         print(f"Error: Unknown model type '{model_type}'. Use 'food' or 'gym'.")
         sys.exit(1)
@@ -111,4 +112,4 @@ if __name__ == "__main__":
     print("------------------------------------")
     print(output_json)
     print("------------------------------------")
-    print("Image with bounding boxes can be found in the folder: runs/detect/predict (or wherever YOLO saves it)")
+    print(f"Image with bounding boxes can be found in the folder: {save_dir}")
