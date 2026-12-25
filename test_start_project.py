@@ -265,7 +265,7 @@ class StartProjectTest(unittest.TestCase):
                 self.assertIn("docker compose stop rai-backend", self.out.getvalue())
 
     DEMO = "docker compose -f docker-compose.yml -f docker-compose.demo.yml "
-    UP_DEMO = DEMO + "up -d --no-deps demo-mongo orv-api rai-backend rai-web"
+    UP_DEMO = DEMO + "up -d --no-deps --force-recreate demo-mongo orv-api rai-backend rai-web"
     SEED = DEMO + "exec -T rai-backend python -m scripts.seed_demo"
     STOP_DEMO = [DEMO + "stop demo-mongo orv-api rai-backend rai-web", STOP[1]]
     LOGIN = "test@test.com / testtest"

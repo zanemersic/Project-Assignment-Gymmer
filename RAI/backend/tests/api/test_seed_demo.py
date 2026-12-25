@@ -83,6 +83,8 @@ def demo_db(monkeypatch):
         client.admin.command("ping")
     except ServerSelectionTimeoutError:
         client.close()
+        if "DEMO_TEST_MONGO_URI" in os.environ:
+            raise  # CI sets it, so these tests cannot be skipped there unnoticed.
         pytest.skip("needs a local MongoDB")
 
     db_name = f"gymmer_demo_test_{uuid4().hex[:8]}"

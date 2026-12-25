@@ -434,6 +434,9 @@ def run_services(args, started, processes):
             continue
         # Without renewed volumes, the web container keeps its old node_modules after a rebuild.
         flags = ["--build", "--renew-anon-volumes"] if args.build and cwd == "." else []
+        if args.demo and cwd == ".":
+            # "docker compose down" keeps demo-mongo but removes its network, so it could not start again.
+            flags.append("--force-recreate")
         # Recorded first, because an interrupted "up" can leave some containers running.
         started.append((cwd, services))
         # --no-deps keeps Compose from recreating a dependency that already runs.

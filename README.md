@@ -60,7 +60,8 @@ The launcher checks the prerequisites, asks for the values of missing `.env` fil
 
 * Log in with `test@test.com` / `testtest`. **These fixed credentials are public and only for demonstrations.** Other devices in the network can reach the backend, so do not enter personal data.
 * **Every start with `--demo` resets the demo account:** its food entries, activity, profile, nutrition target and password. The 14 days then end today.
-* The demo database has no published port. Other accounts created in it stay until you remove the container.
+* The demo database has no published port. Other accounts and their data stay until you remove the container. **`--demo --build` also removes them**, because the container then gets new, empty storage.
+* Start the demo on the day of the presentation, and not shortly after midnight. The demo data uses UTC days, but the web app uses the local date. In Slovenia, today is therefore empty until 01:00, or until 02:00 in summer. A demo that runs past midnight also has no data for the new day until you restart it.
 * Demo and normal containers are not mixed. If the others still run, the launcher stops with an error and shows the command to stop them.
 
 ### Service addresses
@@ -100,9 +101,9 @@ The launcher creates only missing files and never changes existing ones. Git ign
 The launcher does not start distributed MPI, and `--ppr` ignores `PPR_HOSTFILE`. The launcher always starts its own ORV container on port 8001, so run a native ORV server on the same computer on another port.
 
 ## 🛑 Shutdown
-Ctrl+C, a failed start and an Expo crash stop everything that this run started, and nothing else. Containers that were already running are reused and stay running. They keep the configuration they were started with, including `--ppr`, and the launcher warns about this. Stopped containers are kept, so the next start is faster. To remove them, run `docker compose down` in the repository root and in `NPO`.
+Ctrl+C, a failed start and an Expo crash stop everything that this run started, and nothing else. Containers that were already running are reused and stay running. They keep the configuration they were started with, including `--ppr`, and the launcher warns about this. Stopped containers are kept, so the next start is faster. To remove them, run `docker compose down` in the repository root and in `NPO`. This keeps the demo database. To remove it too, run `docker compose -f docker-compose.yml -f docker-compose.demo.yml down --volumes` in the repository root. The next demo then starts with an empty database. After this command or `--demo --build`, Docker can keep the old data on disk as an unused anonymous volume. `docker volume ls --filter dangling=true` lists such volumes, including those of other projects.
 
-Closing the terminal window or killing the launcher skips this cleanup. Then run `docker compose stop` in both folders. After `--demo`, run `docker compose -f docker-compose.yml -f docker-compose.demo.yml stop` in the repository root instead. To delete the demo database, replace `stop` with `rm --stop --force --volumes demo-mongo`.
+Closing the terminal window or killing the launcher skips this cleanup. Then run `docker compose stop` in both folders. After `--demo`, run `docker compose -f docker-compose.yml -f docker-compose.demo.yml stop` in the repository root instead.
 
 ## 🩺 Troubleshooting
 In the status report, `connectivity` means that a service responds. `health` means that it also reaches its database.
