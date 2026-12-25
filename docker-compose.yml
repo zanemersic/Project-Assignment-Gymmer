@@ -18,7 +18,10 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - ./RAI/backend/.env
+      - ./RAI/backend/docker.env # Defaults for container networking
+      - ./RAI/backend/.env # Values set here win, for example a remote ORV_API_URL
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Needed on Linux to reach the NPO broker
     volumes:
       - ./RAI/backend:/app
     depends_on:
@@ -33,6 +36,7 @@ services:
       - ./RAI/frontend/web:/app
       - /app/node_modules # Prevents host node_modules from overwriting container node_modules
     environment:
+      - VITE_API_BASE_URL # Passed through only when it is set in the shell
       - CHOKIDAR_USEPOLLING=true # Helps Vite hot-reload work smoothly on Windows/Linux dual boot
     depends_on:
       - rai-backend

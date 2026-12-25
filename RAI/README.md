@@ -18,6 +18,7 @@ Required locations:
 
 ```text
 NPO/.env
+ORV/.env
 RAI/backend/.env
 RAI/frontend/mobile/.env
 ```

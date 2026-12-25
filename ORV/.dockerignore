@@ -1,0 +1,2 @@
+# Secrets and local settings. Compose passes them to the container at runtime.
+**/.env*

@@ -1,0 +1,12 @@
+# Used by "python start_project.py --ppr", on top of docker-compose.yml.
+# Food recognition goes through the MPI endpoint, with MPI processes only in the ORV container.
+services:
+  orv-api:
+    environment:
+      # Empty values disable the settings of the distributed workflow in ORV/.env.
+      - PPR_HOSTFILE=
+      - PPR_BINARY=
+
+  rai-backend:
+    environment:
+      - ORV_API_URL=http://orv-api:8001/ppr

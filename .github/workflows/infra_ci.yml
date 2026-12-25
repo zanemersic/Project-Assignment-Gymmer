@@ -1,0 +1,47 @@
+name: Infrastructure CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "start_project.py"
+      - "test_start_project.py"
+      - "docker-compose*.yml"
+      - "RAI/backend/docker.env"
+      - "RAI/frontend/web/src/config/api.js"
+      - "**/Dockerfile"
+      - "**/.dockerignore"
+      - ".github/workflows/infra_ci.yml"
+
+  pull_request:
+    branches: [main]
+    paths:
+      - "start_project.py"
+      - "test_start_project.py"
+      - "docker-compose*.yml"
+      - "RAI/backend/docker.env"
+      - "RAI/frontend/web/src/config/api.js"
+      - "**/Dockerfile"
+      - "**/.dockerignore"
+      - ".github/workflows/infra_ci.yml"
+
+jobs:
+  launcher-tests:
+    name: Launcher tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Docker and Node.js are preinstalled. The tests start no containers.
+      - name: Run launcher tests
+        run: python -m unittest -v test_start_project
