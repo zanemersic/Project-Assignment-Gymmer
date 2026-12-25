@@ -21,7 +21,8 @@ from app.services.user_service import UserService
 
 
 DEMO_DB_PREFIX = "gymmer_demo"
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+# demo-mongo is the service in docker-compose.demo.yml.
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "demo-mongo"}
 
 DEMO_EMAIL = "test@test.com"
 DEMO_PASSWORD = "testtest"
@@ -180,7 +181,8 @@ def ensure_demo_database(mongo_uri: str, db_name: str) -> None:
         host not in LOCAL_HOSTS for host, _ in parse_uri(mongo_uri)["nodelist"]
     ):
         raise RuntimeError(
-            "Refusing to seed a remote MongoDB server: MONGO_URI must point to this computer"
+            "Refusing to seed a remote MongoDB server: MONGO_URI must point to this computer "
+            "or to the demo-mongo container"
         )
 
 

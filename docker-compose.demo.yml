@@ -1,0 +1,14 @@
+# Used by "python start_project.py --demo", on top of docker-compose.yml.
+# The backend uses a separate local database. Needs Docker Compose 2.24.4 or newer.
+services:
+  demo-mongo: # No published port: only containers of this project can connect.
+    image: mongo:8.0
+
+  rai-backend:
+    env_file: !override
+      - path: ./RAI/backend/docker.env
+      - path: ./RAI/backend/.env
+        required: false # Demo mode works without MongoDB Atlas credentials
+    environment: # Wins over both files
+      - MONGO_URI=mongodb://demo-mongo:27017
+      - DB_NAME=gymmer_demo

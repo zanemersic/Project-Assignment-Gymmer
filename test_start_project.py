@@ -201,7 +201,7 @@ class StartProjectTest(unittest.TestCase):
             passed.add(name)
             return "ok"
         real_checks = sp.docker_checks
-        checks = lambda ppr: [(n, m, lambda n=n: probe(n), h) for n, m, _, h in real_checks(ppr)]
+        checks = lambda *args: [(n, m, lambda n=n: probe(n), h) for n, m, _, h in real_checks(*args)]
         self.run.side_effect = run
         self.out.seek(0)
         self.out.truncate()
@@ -263,6 +263,58 @@ class StartProjectTest(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertEqual(self.launch(option, running="rai-backend"), (1, []))
                 self.assertIn("docker compose stop rai-backend", self.out.getvalue())
+
+    DEMO = "docker compose -f docker-compose.yml -f docker-compose.demo.yml "
+    UP_DEMO = DEMO + "up -d --no-deps demo-mongo orv-api rai-backend rai-web"
+    SEED = DEMO + "exec -T rai-backend python -m scripts.seed_demo"
+    STOP_DEMO = [DEMO + "stop demo-mongo orv-api rai-backend rai-web", STOP[1]]
+    LOGIN = "test@test.com / testtest"
+
+    def test_demo_seeds_before_it_reports_readiness(self):
+        self.assertEqual(self.launch("--demo", "--no-mobile"),
+                         (0, [self.UP_NPO, self.UP_DEMO, self.SEED, *self.STOP_DEMO]))
+        output = self.out.getvalue()
+        self.assertLess(output.index("seed_demo"), output.index(self.READY))
+        self.assertLess(output.index(self.READY), output.index(self.LOGIN))
+        self.launch("--no-mobile")
+        self.assertNotIn(self.LOGIN, self.out.getvalue())
+
+    def test_demo_with_ppr_and_expo_port(self):
+        self.assertEqual(self.launch("--demo", "--ppr", "--expo-port", "8090"), (0, [
+            self.UP_NPO, self.UP_DEMO.replace("-f docker-compose.demo.yml",
+                                              "-f docker-compose.ppr.yml -f docker-compose.demo.yml"),
+            "npm ci", self.SEED, self.EXPO.replace("8081", "8090"), *self.STOP_DEMO]))
+        self.assertIn("[ OK ] MPI in ORV", self.out.getvalue())
+
+    def test_failed_demo_start_is_cleaned_up(self):
+        for options, commands in (({"fail": ["seed_demo"]}, [self.UP_NPO, self.UP_DEMO, self.SEED]),
+                                  ({"failing_checks": ["RAI backend"]}, [self.UP_NPO, self.UP_DEMO])):
+            with self.subTest(options=options):
+                self.assertEqual(self.launch("--demo", "--no-mobile", **options), (1, [*commands, *self.STOP_DEMO]))
+                self.assertNotIn(self.READY, self.out.getvalue())
+                self.assertNotIn(self.LOGIN, self.out.getvalue())
+                self.assertNotIn("Atlas", self.out.getvalue())
+
+    def test_demo_and_normal_containers_are_not_mixed(self):
+        for options, running, hint in (
+            (["--demo"], "rai-backend", "docker compose stop rai-backend"),
+            (["--demo"], "demo-mongo rai-backend", self.DEMO + "stop demo-mongo rai-backend"),
+            ([], "demo-mongo rai-backend", self.DEMO + "stop demo-mongo rai-backend"),
+        ):
+            with self.subTest(options=options, running=running):
+                self.assertEqual(self.launch(*options, running=running), (1, []))
+                self.assertIn(f"Stop them first, in {self.root}: {hint}\n", self.out.getvalue())
+        # The broker has no demo configuration.
+        self.assertEqual(self.launch("--demo", "--no-mobile", running="mosquitto"),
+                         (0, [self.UP_DEMO, self.SEED, self.STOP_DEMO[0]]))
+
+    def test_demo_needs_no_backend_env(self):
+        others = [name for name in sp.ENV_FILES if name != "RAI/backend/.env"]
+        self.create(*others)
+        sp.setup_envs(demo=True)
+        sp.warn_loopback_endpoints()
+        self.assertEqual(self.existing(), others)
+        self.assert_kept(*others)
 
     def test_port_conflicts_start_nothing(self):
         self.assertEqual(self.launch(busy=[8081]), (1, []))
@@ -535,11 +587,13 @@ class NetworkConfigTest(unittest.TestCase):
                 root = Path(temp)
                 shutil.copy(REPO / "docker-compose.yml", root)
                 shutil.copy(REPO / "docker-compose.ppr.yml", root)
+                shutil.copy(REPO / "docker-compose.demo.yml", root)
                 (root / "RAI/backend").mkdir(parents=True)
                 (root / "ORV").mkdir()
                 (root / "ORV/.env").write_text(orv_env)
                 shutil.copy(REPO / "RAI/backend/docker.env", root / "RAI/backend")
-                (root / "RAI/backend/.env").write_text(backend_env)
+                if backend_env is not None:
+                    (root / "RAI/backend/.env").write_text(backend_env)
                 env = {k: v for k, v in os.environ.items() if k != "VITE_API_BASE_URL"} | shell
                 result = real_run(["docker", "compose", *files, "config", "--format", "json"], cwd=root, env=env,
                                   capture_output=True, text=True, timeout=60, check=True)
@@ -567,6 +621,21 @@ class NetworkConfigTest(unittest.TestCase):
             "ORV_API_URL": "http://orv-api:8001/ppr", "MQTT_BROKER_HOST": "192.0.2.6"})
         self.assertEqual(services["orv-api"]["environment"], {
             "PPR_HOSTFILE": "", "PPR_BINARY": "", "PPR_PROCESSES": "2"})
+
+        demo = {"MONGO_URI": "mongodb://demo-mongo:27017", "DB_NAME": "gymmer_demo"}
+        atlas = "MONGO_URI=mongodb+srv://u:p@atlas.example\nDB_NAME=gymmer\n"
+        for backend_env, ppr, expected in (
+            (None, False, {"ORV_API_URL": "http://orv-api:8001", "MQTT_BROKER_HOST": "host.docker.internal"}),
+            (atlas + "ORV_API_URL=http://192.0.2.5:8001\nMQTT_BROKER_HOST=192.0.2.6\n", False,
+             {"ORV_API_URL": "http://192.0.2.5:8001", "MQTT_BROKER_HOST": "192.0.2.6"}),
+            (atlas, True, {"ORV_API_URL": "http://orv-api:8001/ppr", "MQTT_BROKER_HOST": "host.docker.internal"}),
+        ):
+            with self.subTest(backend_env=backend_env, ppr=ppr):
+                services = config(backend_env, files=sp.compose(ppr=ppr, demo=True)[2:],
+                                  MONGO_URI="mongodb+srv://shell.example", DB_NAME="gymmer")
+                self.assertEqual(services["rai-backend"]["environment"], demo | expected)
+                self.assertNotIn("ports", services[sp.DEMO_SERVICE])
+                self.assertNotIn("network_mode", services[sp.DEMO_SERVICE])
 
     @unittest.skipUnless(real_which("node"), "Node.js is not installed")
     def test_web_api_url(self):

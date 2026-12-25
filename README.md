@@ -30,7 +30,7 @@
 * Python 3.9 or newer. The launcher needs no packages.
 * Node.js LTS with npm, only for the mobile app.
 * The Expo Go app on a phone in the same network, only for the mobile app.
-* A MongoDB Atlas user for the project database.
+* A MongoDB Atlas user for the project database, not needed for `--demo`.
 
 The first start builds the Docker images. The ORV image installs PyTorch with CUDA libraries, which is a download of about 3 GB.
 
@@ -49,10 +49,19 @@ The launcher checks the prerequisites, asks for the values of missing `.env` fil
 | `--setup` | Create missing `.env` files, then exit without starting services |
 | `--build` | Rebuild the Docker images. Use it after changes to a Dockerfile, to `requirements.txt`, to the web `package.json` or to `PPR` |
 | `--ppr` | Use the local MPI endpoint of ORV for food recognition, only for this run. No `.env` file changes |
+| `--demo` | Use a local demo database instead of MongoDB Atlas, see [Demo mode](#demo-mode) |
 | `--no-mobile` | Start only the Docker services. Node.js and the mobile `.env` file are then not needed |
 | `--expo-port PORT` | Port of the Expo server, `8081` by default |
 
 `npm ci` runs only when the mobile dependencies are missing or `package-lock.json` has changed.
+
+### Demo mode
+`python start_project.py --demo` starts a separate MongoDB container and fills its database `gymmer_demo` with a demo account, foods, and 14 days of food entries and activity. It needs no Atlas credentials and does not use `MONGO_URI` and `DB_NAME` from `RAI/backend/.env`. Other values in that file still apply. It can be combined with `--build`, `--ppr`, `--no-mobile` and `--expo-port`, and needs Docker Compose 2.24.4 or newer.
+
+* Log in with `test@test.com` / `testtest`. **These fixed credentials are public and only for demonstrations.** Other devices in the network can reach the backend, so do not enter personal data.
+* **Every start with `--demo` resets the demo account:** its food entries, activity, profile, nutrition target and password. The 14 days then end today.
+* The demo database has no published port. Other accounts created in it stay until you remove the container.
+* Demo and normal containers are not mixed. If the others still run, the launcher stops with an error and shows the command to stop them.
 
 ### Service addresses
 Use the LAN address of the computer instead of `localhost` on other devices.
@@ -93,7 +102,7 @@ The launcher does not start distributed MPI, and `--ppr` ignores `PPR_HOSTFILE`.
 ## 🛑 Shutdown
 Ctrl+C, a failed start and an Expo crash stop everything that this run started, and nothing else. Containers that were already running are reused and stay running. They keep the configuration they were started with, including `--ppr`, and the launcher warns about this. Stopped containers are kept, so the next start is faster. To remove them, run `docker compose down` in the repository root and in `NPO`.
 
-Closing the terminal window or killing the launcher skips this cleanup. Then run `docker compose stop` in both folders.
+Closing the terminal window or killing the launcher skips this cleanup. Then run `docker compose stop` in both folders. After `--demo`, run `docker compose -f docker-compose.yml -f docker-compose.demo.yml stop` in the repository root instead. To delete the demo database, replace `stop` with `rm --stop --force --volumes demo-mongo`.
 
 ## 🩺 Troubleshooting
 In the status report, `connectivity` means that a service responds. `health` means that it also reaches its database.
@@ -105,7 +114,7 @@ In the status report, `connectivity` means that a service responds. `health` mea
 | `[FAIL] RAI backend: HTTP 503` | Check `MONGO_URI`, the internet connection and the IP access list in MongoDB Atlas |
 | `[FAIL] Backend to ORV` or `Backend to MQTT` | Remove an old `ORV_API_URL` or `MQTT_BROKER_HOST` from `RAI/backend/.env` |
 | `[FAIL] MPI in ORV` | The image is old. Run with `--ppr --build` |
-| `--build and --ppr must recreate containers` | Run the `docker compose stop` command from the message, then try again |
+| `--build, --ppr and --demo must recreate containers` or `Containers from --demo already run` | Run the `docker compose stop` command from the message, then try again |
 | The phone or another device cannot connect | Use the same network and allow ports 5173, 8000, 9001 and the Expo port in the firewall |
 | Any other failed service | Run `docker compose logs <service>` in the repository root, or in `NPO` for `mosquitto` |
 

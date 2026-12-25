@@ -32,6 +32,10 @@ TODAY = date.today()
         ("mongodb://db.example.com:27017", "gymmer_demo"),
         ("mongodb://127.0.0.1:27017,db.example.com:27017", "gymmer_demo"),
         ("mongodb://127.0.0.1@db.example.com:27017", "gymmer_demo"),
+        ("mongodb://demo-mongo.example.com:27017", "gymmer_demo"),
+        ("mongodb://demo-mongo:27017,db.example.com:27017", "gymmer_demo"),
+        ("mongodb+srv://demo-mongo/", "gymmer_demo"),
+        ("mongodb://demo-mongo:27017", "gymmer"),
         ("mongodb://127.0.0.1:27017", "gymmer"),
         ("mongodb://127.0.0.1:27017", "gymmer_test"),
         ("mongodb://127.0.0.1:27017", ""),
@@ -50,7 +54,7 @@ async def test_refuses_unsafe_target_before_connecting(monkeypatch, mongo_uri, d
         await seed_demo()
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]", "demo-mongo"])
 def test_accepts_local_demo_database(host):
     ensure_demo_database(f"mongodb://{host}:27017", "gymmer_demo")
 
